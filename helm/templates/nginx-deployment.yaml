@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticket-service-nginx
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: {{ .Values.nginx.replicaCount }}
+  selector:
+    matchLabels:
+      app: ticket-service-nginx
+  template:
+    metadata:
+      labels:
+        app: ticket-service-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: {{ .Values.nginx.image }}
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: nginx-config
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticket-service-nginx
+  namespace: {{ .Values.namespace }}
+spec:
+  selector:
+    app: ticket-service-nginx
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080
+  type: {{ .Values.nginx.serviceType }}

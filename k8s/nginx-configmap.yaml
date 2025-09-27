@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: ticketing
+data:
+  nginx.conf: |
+    user  nginx;
+    worker_processes  auto;
+    error_log  /var/log/nginx/error.log warn;
+    pid        /var/run/nginx.pid;
+
+    events {
+        worker_connections 1024;
+    }
+
+    http {
+        include       /etc/nginx/mime.types;
+        default_type  application/octet-stream;
+
+        sendfile        on;
+        keepalive_timeout 65;
+
+        proxy_cache_path /var/cache/nginx/ticket_cache levels=1:2 keys_zone=ticket_cache:10m max_size=100m inactive=60m use_temp_path=off;
+
+        server {
+            listen 8080;
+
+            # Do not cache ticket endpoints
+            location ~ ^/api/tickets/ {
+                proxy_pass http://app:8080;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_no_cache 1;
+                proxy_cache_bypass 1;
+            }
+
+            # Cache /api/events/{id} for 2 minutes
+            location ~ ^/api/events/\d+$ {
+                proxy_cache ticket_cache;
+                proxy_cache_valid 200 120s;
+                proxy_cache_key "$scheme$proxy_host$request_uri";
+                add_header X-Cache-Status $upstream_cache_status;
+                proxy_pass http://app:8080;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+
+            # Cache /api/events for 5 minutes
+            location = /api/events {
+                proxy_cache ticket_cache;
+                proxy_cache_valid 200 300s;
+                proxy_cache_key "$scheme$proxy_host$request_uri";
+                add_header X-Cache-Status $upstream_cache_status;
+                proxy_pass http://app:8080;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+
+            # Health endpoint which checks upstream app health (proxies to /actuator/health)
+            location = /healthz {
+                proxy_pass http://app:8080/actuator/health;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_connect_timeout 1s;
+                proxy_read_timeout 2s;
+                proxy_send_timeout 2s;
+                proxy_pass_request_body off;
+                proxy_set_header Content-Length "";
+            }
+
+            # Fallback: proxy everything else to the app without caching
+            location / {
+                proxy_pass http://app:8080;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+        }
+    }

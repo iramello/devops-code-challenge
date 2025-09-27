@@ -1,0 +1,29 @@
+replicaCount: 1
+
+image:
+  repository: ticket-service
+  tag: local
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8080
+
+nginx:
+  image: nginx:1.25-alpine
+  replicaCount: 1
+  serviceType: LoadBalancer
+
+redis:
+  image: redis:7-alpine
+  replicaCount: 1
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 200m
+    memory: 256Mi
+
+namespace: ticketing
